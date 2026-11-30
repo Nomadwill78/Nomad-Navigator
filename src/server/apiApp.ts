@@ -1,3 +1,4 @@
+import { USER_ROLES, type UserRole } from '../../types';
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
 import { getStripe, requireOrgAdmin, isAuthError, getAdmin, getBillingStore } from "./stripeAdmin";
@@ -180,11 +181,11 @@ export function createApiApp(overrides: Partial<ApiDeps> = {}): express.Express 
   app.post("/api/reserve-invitation", async (req, res) => {
     try {
       const { orgId, email, role } = req.body ?? {};
-      if (typeof orgId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(orgId) || typeof email !== 'string' || typeof role !== 'string') {
+      if (typeof orgId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(orgId) || typeof email !== 'string' || typeof role !== 'string' || !USER_ROLES.some(allowed => allowed === role)) {
         res.status(400).json({error: 'Invalid invitation details.'}); return;
       }
       const requesterUid = await deps.requireOrgAdmin(req.headers.authorization, orgId);
-      res.json(await reserveInvitation(getAdmin().db, {orgId, email, role, requesterUid}));
+      res.json(await reserveInvitation(getAdmin().db, {orgId, email, role: role as UserRole, requesterUid}));
     } catch (error) { respondToError(error, res, "Reserve invitation"); }
   });
 
