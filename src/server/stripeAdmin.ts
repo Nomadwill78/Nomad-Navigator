@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
+import firebaseConfig from "../../firebase-applet-config.json";
 import {
   assertBillingAllowed, BillingError, processStripeEvent, priceIdForPlan as priceIdForPlanEnv, planForPriceId as planForPriceIdEnv,
   type BillingStore, type Env, type StripeEvent, type StripeLike,
@@ -26,7 +27,7 @@ export const getAdmin = () => {
     if (getApps().length === 0) initializeApp({ credential: cert(JSON.parse(raw)) });
     adminReady = true;
   }
-  return { auth: getAdminAuth(), db: getAdminFirestore() };
+  return { auth: getAdminAuth(), db: getAdminFirestore(firebaseConfig.firestoreDatabaseId) };
 };
 
 export const getBillingStore = (): BillingStore => createFirestoreBillingStore(getAdmin().db);
