@@ -9,10 +9,14 @@
  */
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
 
 if (!process.env.FIREBASE_SERVICE_ACCOUNT) { console.error('Set FIREBASE_SERVICE_ACCOUNT first.'); process.exit(2); }
 const fix = process.argv.includes('--fix');
-const db = getFirestore(initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) }));
+const db = getFirestore(
+  initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) }),
+  firebaseConfig.firestoreDatabaseId,
+);
 
 let wrong = 0;
 const orgs = await db.collection('organizations').get();
