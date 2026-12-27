@@ -1,3 +1,5 @@
+import { evaluateSeats } from '../lib/plans';
+import { USER_ROLES, type UserRole } from '../../types';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { BillingIssue, BillingRecord, BillingStore, ClaimResult } from './billing';
 
@@ -164,5 +166,31 @@ export async function revokeInvitationAndRecount(
     tx.delete(inviteRef);
     tx.update(orgRef, { pendingInviteCount: remaining });
     return { pendingInviteCount: remaining };
+  });
+}
+
+/** Server-only reservation; reconcile legacy counters from actual records. */
+export async function reserveInvitation(db: Firestore, args: { orgId: string; email: string; role: UserRole; requesterUid: string }) {
+  const { orgId, requesterUid, role } = args;
+  const email = args.email.trim().toLowerCase();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(orgId) || !/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email) || email.length >= 200 || !USER_ROLES.includes(role)) {
+    throw new MemberError('NOT_FOUND', 'Invalid invitation details.', 400);
+  }
+  return db.runTransaction(async tx => {
+    const orgRef = db.doc(`organizations/${orgId}`);
+    const inviteRef = db.doc(`invitations/${email}`);
+    const [org, admin, billing, existing, members, pending] = await Promise.all([
+      tx.get(orgRef), tx.get(orgRef.collection('members').doc(requesterUid)),
+      tx.get(orgRef.collection('billing').doc('subscription')), tx.get(inviteRef),
+      tx.get(orgRef.collection('members')),
+      tx.get(db.collection('invitations').where('orgId','==',orgId).where('status','==','pending'))
+    ]);
+    if (!org.exists || admin.data()?.role !== 'admin') throw new MemberError('NOT_FOUND', 'Administrator access required.', 403);
+    if (existing.exists || members.docs.some(m => String(m.data().email).toLowerCase() === email)) throw new MemberError('NOT_FOUND', 'That address already has an invitation or membership.', 409);
+    const seats = evaluateSeats({plan: billing.data()?.plan ?? 'trial', status: billing.data()?.status ?? 'trialing', members: members.size, pendingInvites: pending.size});
+    if (!seats.canAdd) throw new MemberError('NOT_FOUND', seats.message, 409);
+    tx.create(inviteRef, { email, orgId, orgName: org.data()!.name, role, invitedBy: requesterUid, invitedByEmail: admin.data()!.email, status: 'pending', createdAt: new Date().toISOString() });
+    tx.update(orgRef, {memberCount: members.size, pendingInviteCount: pending.size + 1});
+    return {pendingInviteCount: pending.size + 1};
   });
 }

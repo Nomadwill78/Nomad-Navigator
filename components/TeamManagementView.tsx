@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Users, Mail, Trash2, UserPlus, CheckCircle2, Clock, X } from 'lucide-react';
 import { useAuth, inviteId } from '../src/contexts/AuthContext';
 import { db } from '../src/lib/firebase';
-import { collection, onSnapshot, doc, updateDoc, query, where, runTransaction } from 'firebase/firestore';
+import { collection, onSnapshot, doc, updateDoc, query, where } from 'firebase/firestore';
 import { OrgMember, UserRole, Invitation, USER_ROLES, PLAN_LABELS } from '../types';
 import { evaluateSeats, describeSeatLimit } from '../src/lib/plans';
 
@@ -65,26 +65,12 @@ export const TeamManagementView: React.FC = () => {
     }
     setIsSending(true);
     try {
-      const orgRef = doc(db, 'organizations', organization.id);
-      const inviteRef = doc(db, 'invitations', email);
-      const invitation: Omit<Invitation, 'id'> = {
-        email, orgId: organization.id, orgName: organization.name, role: inviteRole,
-        invitedBy: user.uid, invitedByEmail: user.email || '', status: 'pending', createdAt: new Date().toISOString()
-      };
-      await runTransaction(db, async (transaction) => {
-        const orgSnap = await transaction.get(orgRef);
-        if (!orgSnap.exists()) throw new Error('This organization could not be found.');
-        const pendingCount = orgSnap.data().pendingInviteCount as number | undefined;
-        if (pendingCount === undefined) {
-          throw new Error('Invitation counts are being updated. Please try again after the organization has been migrated.');
-        }
-        const memberCount = Number(orgSnap.data().memberCount ?? members.length);
-        const currentSeats = evaluateSeats({ plan, status: billing?.status ?? 'trialing', members: memberCount, pendingInvites: pendingCount });
-        if (!currentSeats.canAdd) throw new Error(currentSeats.message);
-        transaction.update(orgRef, { pendingInviteCount: pendingCount + 1 });
-        // Rules allow creation only. An existing invitation causes the entire transaction to fail.
-        transaction.set(inviteRef, invitation);
+      const token = await user.getIdToken();
+      const res = await fetch('/api/reserve-invitation', {
+        method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
+        body: JSON.stringify({orgId: organization.id, email, role: inviteRole})
       });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not reserve invitation.');
       setInviteEmail('');
       setIsInviteModalOpen(false);
     } catch (error) {

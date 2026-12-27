@@ -1,3 +1,4 @@
+import { USER_ROLES, type UserRole } from '../../types';
 import express from "express";
 import { timingSafeEqual } from "node:crypto";
 import { getStripe, requireOrgAdmin, isAuthError, getAdmin, getBillingStore } from "./stripeAdmin";
@@ -6,7 +7,7 @@ import {
   BillingError, changePlan, createCheckout, resolveReturnBase, assertBillingAllowed,
   type BillingStore, type Env, type StripeLike,
 } from "./billing";
-import { MemberError, reconcileMemberCount, removeMemberAndRecount, revokeInvitationAndRecount } from "./firestoreStores";
+import { MemberError, reconcileMemberCount, removeMemberAndRecount, revokeInvitationAndRecount, reserveInvitation } from "./firestoreStores";
 
 /** Everything the routes need from the outside world. Real by default; tests pass fakes. */
 export interface ApiDeps {
@@ -175,6 +176,17 @@ export function createApiApp(overrides: Partial<ApiDeps> = {}): express.Express 
     } catch (error: any) {
       respondToError(error, res, "Reconcile members");
     }
+  });
+
+  app.post("/api/reserve-invitation", async (req, res) => {
+    try {
+      const { orgId, email, role } = req.body ?? {};
+      if (typeof orgId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(orgId) || typeof email !== 'string' || typeof role !== 'string' || !USER_ROLES.some(allowed => allowed === role)) {
+        res.status(400).json({error: 'Invalid invitation details.'}); return;
+      }
+      const requesterUid = await deps.requireOrgAdmin(req.headers.authorization, orgId);
+      res.json(await reserveInvitation(getAdmin().db, {orgId, email, role: role as UserRole, requesterUid}));
+    } catch (error) { respondToError(error, res, "Reserve invitation"); }
   });
 
   // Revokes a pending invitation and recounts the pending seats, atomically on the server.

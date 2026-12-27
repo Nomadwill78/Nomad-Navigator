@@ -34,7 +34,7 @@ const app = initializeApp(firebaseConfig);
  *    on, the SDK detects that and falls back to HTTP long-polling.
  */
 function createFirestore() {
-  const databaseId = (firebaseConfig as any).firestoreDatabaseId;
+  const databaseId = firebaseConfig.firestoreDatabaseId;
   try {
     return initializeFirestore(
       app,

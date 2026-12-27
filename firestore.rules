@@ -115,13 +115,7 @@ service cloud.firestore {
          ('pendingInviteCount' in incoming()) == ('pendingInviteCount' in existing()) &&
          pendingInviteCount(incoming()) == pendingInviteCount(existing()))
         ||
-        // Creating an invitation reserves one seat in the same atomic commit.
-        (hasRole(orgId, ['admin']) &&
-         'pendingInviteCount' in existing() &&
-         incoming().diff(existing()).affectedKeys().hasOnly(['pendingInviteCount']) &&
-         pendingInviteCount(incoming()) == pendingInviteCount(existing()) + 1 &&
-         canHold(orgId, existing().memberCount + pendingInviteCount(incoming())))
-        ||
+        // Invitation creation is server-only.
         // Invitee acceptance transfers one pending seat to one active member.
         // (Admin revocation goes through the server API, which bypasses rules;
         // there is intentionally no client-side standalone decrement branch.)
@@ -206,15 +200,7 @@ service cloud.firestore {
     match /invitations/{inviteEmail} {
       allow get: if isSignedIn() && (inviteEmail == authEmail() || hasRole(resource.data.orgId, ['admin']));
       allow list: if isSignedIn() && hasRole(resource.data.orgId, ['admin']);
-      allow create: if !exists(/databases/$(database)/documents/invitations/$(inviteEmail)) &&
-                       isValidInvitation(incoming()) && inviteEmail == incoming().email &&
-                       hasRole(incoming().orgId, ['admin']) &&
-                       pendingInviteCount(getAfter(/databases/$(database)/documents/organizations/$(incoming().orgId)).data) ==
-                         pendingInviteCount(get(/databases/$(database)/documents/organizations/$(incoming().orgId)).data) + 1 &&
-                       canHold(incoming().orgId,
-                         get(/databases/$(database)/documents/organizations/$(incoming().orgId)).data.memberCount +
-                         pendingInviteCount(getAfter(/databases/$(database)/documents/organizations/$(incoming().orgId)).data));
-      allow update: if false;
+      allow create, update: if false;
       // Invitation deletion: invitees delete their own invitation on acceptance (transferring the
       // reserved seat to membership). Admin revocation goes through the server API
       // (POST /api/revoke-invitation), which bypasses rules; there is no client-side admin delete path.

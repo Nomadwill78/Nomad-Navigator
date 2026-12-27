@@ -92,9 +92,9 @@ describe('seat limits are exact for every plan (driven by PLAN_SEAT_LIMITS)', ()
       await assertSucceeds(join(oneLeft, 'last', limit - 1, 'last@x.org')); // fills the last seat exactly
       expect(await readCount(oneLeft)).toBe(limit);
     });
-    it(`${plan}: an admin can send an invitation while a seat is free, and not once the plan is full`, async () => {
+    it(`${plan}: direct client invitations are denied even with capacity`, async () => {
       const oneLeft = await seedOrg({ plan, members: limit - 1 });
-      await assertSucceeds(sendInvite(oneLeft, 'new@x.org'));
+      await assertFails(sendInvite(oneLeft, 'new@x.org'));
       const full = await seedOrg({ plan, members: limit });
       await assertFails(sendInvite(full, 'new@x.org'));
     });
@@ -148,11 +148,11 @@ describe('failed payments and cancellations (policy: keep access, add no new mem
     });
   }
   for (const status of ['trialing', 'active']) {
-    it(`${status}: can join and be invited`, async () => {
+    it(`${status}: can join but cannot create invitations directly`, async () => {
       const org = await seedOrg({ plan: 'growth', status, members: 2 });
       await seedInvite(org, 'a@x.org');
       await assertSucceeds(join(org, 'a', 2, 'a@x.org'));
-      await assertSucceeds(sendInvite(org, 'b@x.org'));
+      await assertFails(sendInvite(org, 'b@x.org'));
     });
   }
   it('clients cannot touch the billing document to escape any of this', async () => {
@@ -397,4 +397,14 @@ describe('pendingInviteCount cannot be manipulated without a real invitation cha
     batch.update(doc(db, `organizations/${org}`), { pendingInviteCount: 0 });
     await assertFails(batch.commit());
   });
+});
+
+it('rejects standalone reservation increments and multiple client invites sharing one increment', async () => {
+  const org = await seedOrg({plan: 'starter', members: 1});
+  const db = as(OWNER);
+  await assertFails(updateDoc(doc(db, 'organizations', org), {pendingInviteCount: 1}));
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'organizations', org), {pendingInviteCount: 1});
+  for (const email of ['a@x.org','b@x.org']) batch.set(doc(db,'invitations',email), {email, orgId: org, orgName:'Test', role:'viewer', invitedBy:OWNER, invitedByEmail:'owner@x.org', status:'pending', createdAt:'x'});
+  await assertFails(batch.commit());
 });
